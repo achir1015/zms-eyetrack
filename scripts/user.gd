@@ -29,6 +29,7 @@ var _hover_panel: Panel3D
 var _hover_obj: Area3D
 var _dwell_target = null
 var _dwell_t := 0.0
+var _dwell_lost := 0.0
 var _smooth_dir := Vector3.FORWARD
 var _yaw := 0.0
 var _pitch := 0.0
@@ -321,6 +322,8 @@ func _set_press(down: bool) -> void:
 
 
 func _click_once(_why: String) -> void:
+	if dwell_paused and not (App.main and pointer_hit and pointer_hit.obj == App.main.pause_area):
+		return
 	_set_press(true)
 	_set_press(false)
 
@@ -397,35 +400,79 @@ func _hover(hit) -> void:
 
 
 ## 注視停留＝點一下（設定開啟時）
+var _no_hands_t := 0.0
+var dwell_paused := false         # 使用者用「暫停注視點選」按鈕暫停（只有那顆按鈕還會反應）
+var hands_free := false           # 目前是否為「免手」模式（自動注視停留）
+
+
+## 偵測不到雙手、也沒在用手把超過 3 秒 → 自動啟用注視停留（停留時間至少 1.5 秒，避免看著看著就誤點）
+func _update_hands_free(dt: float) -> void:
+	if not xr or not bool(App.settings.get("auto_dwell", true)):
+		hands_free = false
+		return
+	var any_hand := _hand("left") != null or _hand("right") != null or _ctrl_active_t > 0.0
+	_no_hands_t = 0.0 if any_hand else _no_hands_t + dt
+	# 進入：雙手都不見 3 秒；離開：真的捏一下手指或按手把（手只是晃進鏡頭不算，避免來回切換）
+	var on := hands_free
+	if not hands_free and _no_hands_t > 3.0:
+		on = true
+	elif hands_free and (pinch_hand != "" or _ctrl_active_t > 3.5):
+		on = false
+	if on != hands_free:
+		hands_free = on
+		print("HANDS_FREE ", on)
+		if App.main and App.main.has_method("hands_free_changed"):
+			App.main.hands_free_changed(on)
+
+
+func dwell_time() -> float:
+	var t := float(App.settings.dwell)
+	return maxf(t, 1.5) if hands_free and not App.settings.click_dwell else t
+
+
 func _dwell(hit, dt: float) -> void:
-	if not App.settings.click_dwell or hit == null:
+	_update_hands_free(dt)
+	if not (App.settings.click_dwell or hands_free) or hit == null:
 		_dwell_target = null
 		_dwell_t = 0.0
 		if _hover_panel:
 			_hover_panel.dwell = 0.0
 		return
 	var target = null
+	if dwell_paused and not (App.main and hit.obj == App.main.pause_area):
+		hit = null
+	if hit == null:
+		_dwell_target = null
+		_dwell_t = 0.0
+		return
 	if hit.panel:
 		target = (hit.panel as Panel3D).button_at((hit.panel as Panel3D).to_px(hit.pos))
 	elif hit.obj and (hit.obj as Area3D).has_meta("on_click"):
 		target = hit.obj
 	if target != _dwell_target:
+		# 眼球細微跳動：短暫滑出目標 0.3 秒內回來，進度不歸零
+		if _dwell_target != null and is_instance_valid(_dwell_target) and _dwell_lost < 0.3:
+			_dwell_lost += dt
+			return
 		_dwell_target = target
 		_dwell_t = 0.0
+	_dwell_lost = 0.0
 	if target == null:
 		if hit.panel:
 			(hit.panel as Panel3D).dwell = 0.0
 		return
 	_dwell_t += dt
-	var k := clampf(_dwell_t / float(App.settings.dwell), 0.0, 1.0)
+	var k := clampf(_dwell_t / dwell_time(), 0.0, 1.0)
 	if hit.panel:
 		(hit.panel as Panel3D).dwell = k
 	elif App.main:
 		App.main.show_dwell(hit.obj, k)
-	if _dwell_t >= float(App.settings.dwell):
+	if _dwell_t >= dwell_time():
 		_dwell_t = -0.8
 		if hit.panel:
 			(hit.panel as Panel3D).click_px((target as Control).get_global_rect().get_center())
 		else:
 			Snd.play("click", 0.6)
+			if App.main:
+				App.main._drag_done_moved = false     # 注視停留不是拖曳：清掉上一次翻頁留下的「拖曳過」記號
 			((hit.obj as Area3D).get_meta("on_click") as Callable).call()

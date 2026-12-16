@@ -44,6 +44,7 @@ func _build() -> void:
 	_tog("捏合手指（拇指碰食指）／手把板機", "click_pinch")
 	_tog("注視停留（看著不動就點）", "click_dwell")
 	_tog("刻意眨眼（閉眼約半秒再張開，需 Quest Pro 臉部追蹤）", "click_blink")
+	_tog("沒偵測到手時自動改用注視停留（完全不用手也能操作）", "auto_dwell")
 	_slider("停留時間", "dwell", 0.5, 2.5, 0.1, "%.1f 秒")
 	_sec("視線")
 	_slider("視線平滑（越大越穩但越慢）", "gaze_smooth", 0.0, 0.9, 0.05, "%.2f")

@@ -46,8 +46,9 @@ const DEFAULTS := {
 	"app_intro": {},              # 各 App 第一次開啟時的語音說明（念過就記住）
 	"click_pinch": true,          # 手指捏合＝點一下（Quest Pro 手部追蹤）
 	"click_dwell": false,         # 注視停留＝點一下（手不方便的人）
-	"click_blink": false,         # 刻意眨眼（閉眼 0.4～1.2 秒）＝點一下（Quest Pro 臉部追蹤）
+	"click_blink": true,          # 刻意眨眼（閉眼 0.4～1.2 秒）＝點一下（Quest Pro 臉部追蹤）
 	"dwell": 1.0,
+	"auto_dwell": true,           # 偵測不到雙手（也沒用手把）時，自動改用注視停留點選
 	"gaze_smooth": 0.5,           # 視線平滑（0 最靈敏～1 最穩）
 	"hover_fx": true,             # 看到的東西會發亮、放大（空間介面的注視回饋）
 	"show_gaze": false,           # 顯示視線點（除錯／教學用）
@@ -97,6 +98,8 @@ func _ready() -> void:
 	if test_mode:
 		settings = DEFAULTS.duplicate(true)
 		settings.tutorial_done = true
+		if args.has("dwell"):
+			settings.click_dwell = true
 		if args.has("pc-gaze"):
 			settings.pc_gaze = args["pc-gaze"]
 		if args.has("env"):
@@ -238,6 +241,8 @@ func _load() -> void:
 		for k in d:
 			if settings.has(k):
 				settings[k] = d[k]
+		if not d.has("auto_dwell"):          # 1.0.0 的舊設定：免手點選改為預設開啟
+			settings.click_blink = true
 	var u = _read_json("user://users.json")
 	if typeof(u) == TYPE_DICTIONARY:
 		users = u

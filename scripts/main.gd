@@ -50,6 +50,7 @@ func _ready() -> void:
 	launcher.name = "Launcher"
 	add_child(launcher)
 	launcher.build()
+	_build_pause_btn()
 	_build_spot()
 	if App.xr:
 		_build_xr_subtitles()
@@ -158,6 +159,17 @@ func close_window(w: Panel3D) -> void:
 		go_home()
 
 
+## 免手模式切換：用字幕告訴使用者怎麼不用手也能點選
+func hands_free_changed(on: bool) -> void:
+	if tutor_on:
+		return
+	if on:
+		_show_sub("沒有偵測到手：已改用「注視停留」——看著按鈕約 %.1f 秒就會點選（會出現進度圈）。也可以刻意閉眼約半秒再張開來點選。" % user.dwell_time())
+	else:
+		_show_sub("偵測到手了：捏一下手指就能點選。")
+	get_tree().create_timer(7.0).timeout.connect(func(): if not tutor_on and not Snd.speaking(): _show_sub(""))
+
+
 func tab_click(key: String) -> void:
 	match key:
 		"apps": go_home()
@@ -193,6 +205,7 @@ func show_cursor() -> bool:
 
 func start_drag(w, kind: String) -> void:
 	var ray: Array = user.drag_ray()
+	_drag_done_moved = false
 	_drag = {"kind": kind, "w": w, "ray0": ray, "hand0": user.pinch_pos(), "moved": 0.0, "yaw_prev": _ray_yaw(ray)}
 	if w:
 		_drag.pos0 = (w as Panel3D).global_position
@@ -284,13 +297,125 @@ func wheel(amount: float) -> void:
 var _wheel_snap_t := 0.0
 
 
-func show_dwell(_obj: Area3D, _k: float) -> void:
-	pass
+var _dwell_ring: MeshInstance3D
+var pause_btn: Node3D
+var pause_area: Area3D
+var _pause_lbl: Label3D
+var _pause_disc: MeshInstance3D
+
+
+## 「暫停／繼續 注視點選」按鈕：免手時眼睛想休息、只是瀏覽，就看著它暫停，避免誤點
+func _build_pause_btn() -> void:
+	pause_btn = Node3D.new()
+	pause_btn.top_level = true
+	pause_btn.visible = false
+	add_child(pause_btn)
+	_pause_disc = MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.095
+	cm.bottom_radius = 0.095
+	cm.height = 0.01
+	_pause_disc.mesh = cm
+	_pause_disc.rotation.x = PI / 2
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.12, 0.14, 0.18, 0.85)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.no_depth_test = true
+	m.render_priority = 5
+	_pause_disc.material_override = m
+	pause_btn.add_child(_pause_disc)
+	_pause_lbl = Label3D.new()
+	_pause_lbl.font = load("res://assets/fonts/ui_font.tres")
+	_pause_lbl.font_size = 34
+	_pause_lbl.pixel_size = 0.00075
+	_pause_lbl.position.z = 0.01
+	_pause_lbl.no_depth_test = true
+	_pause_lbl.render_priority = 6
+	_pause_lbl.outline_size = 10
+	pause_btn.add_child(_pause_lbl)
+	pause_area = Area3D.new()
+	pause_area.collision_layer = 4
+	pause_area.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(0.2, 0.2, 0.03)
+	cs.shape = bs
+	pause_area.add_child(cs)
+	pause_btn.add_child(pause_area)
+	pause_area.set_meta("on_click", func():
+		user.dwell_paused = not user.dwell_paused
+		Snd.play("chime" if not user.dwell_paused else "click", 0.6)
+		_show_sub("注視點選已暫停：怎麼看都不會點選。要繼續時，再看著下方的「繼續」按鈕。" if user.dwell_paused else "注視點選繼續：看著按鈕約 %.1f 秒就會點選。" % user.dwell_time())
+		_refresh_pause())
+	pause_area.set_meta("on_hover", func(on: bool): _pause_disc.scale = Vector3.ONE * (1.15 if on else 1.0))
+	_refresh_pause()
+
+
+func _refresh_pause() -> void:
+	if _pause_lbl == null:
+		return
+	_pause_lbl.text = "▶ 繼續\n注視點選" if user.dwell_paused else "⏸ 暫停\n注視點選"
+	_pause_lbl.modulate = Color(1.0, 0.8, 0.35) if user.dwell_paused else Color(1, 1, 1)
+
+
+func _update_pause_btn(dt: float) -> void:
+	if pause_btn == null:
+		return
+	var show: bool = user.hands_free or bool(App.settings.click_dwell)
+	if not show and user.dwell_paused:
+		user.dwell_paused = false
+		_refresh_pause()
+	pause_btn.visible = show
+	pause_area.collision_layer = 4 if show else 0
+	if not show:
+		return
+	# 跟著頭慢慢移動，停在正前方偏下（低頭就看得到，平常不擋視線）
+	var hp: Vector3 = user.head_pos()
+	var yaw: float = user.head_yaw()
+	var want := hp + Vector3(-sin(yaw), 0, -cos(yaw)) * 0.9 + Vector3(0, -0.45, 0)
+	if pause_btn.global_position.distance_to(want) > 0.35 or not pause_btn.has_meta("placed"):
+		pause_btn.set_meta("placed", true)
+		pause_btn.set_meta("target", want)
+	var tgt: Vector3 = pause_btn.get_meta("target", want)
+	pause_btn.global_position = pause_btn.global_position.lerp(tgt, clampf(dt * 2.5, 0, 1)) if pause_btn.global_position != Vector3.ZERO else tgt
+	pause_btn.look_at(hp, Vector3.UP)
+	pause_btn.rotate_object_local(Vector3.UP, PI)
+var _dwell_seen := 0
+
+
+## 注視停留進度（3D 圖示）：光圈從大縮小，縮到圖示大小就點下去
+func show_dwell(obj: Area3D, k: float) -> void:
+	if _dwell_ring == null:
+		_dwell_ring = MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.105
+		tm.outer_radius = 0.118
+		tm.rings = 48
+		_dwell_ring.mesh = tm
+		var m := Kit.emit(Ui.TEAL, 2.0)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.no_depth_test = true
+		_dwell_ring.material_override = m
+		_dwell_ring.top_level = true
+		add_child(_dwell_ring)
+	if obj == null or k <= 0.0:
+		_dwell_ring.visible = false
+		return
+	_dwell_seen = Engine.get_process_frames()
+	var p: Node3D = obj.get_parent() as Node3D
+	_dwell_ring.visible = true
+	_dwell_ring.global_position = p.global_position + p.global_transform.basis.z * 0.02
+	_dwell_ring.global_basis = p.global_basis.scaled(Vector3.ONE * lerpf(1.6, 1.0, k)) * Basis(Vector3.RIGHT, PI / 2)
+	(_dwell_ring.material_override as StandardMaterial3D).albedo_color.a = lerpf(0.3, 1.0, k)
 
 
 # ================= 每格 =================
 
 func _process(dt: float) -> void:
+	_update_pause_btn(dt)
+	if _dwell_ring and _dwell_ring.visible and Engine.get_process_frames() - _dwell_seen > 2:
+		_dwell_ring.visible = false
 	_update_drag()
 	if _wheel_snap_t > 0.0:
 		_wheel_snap_t -= dt
