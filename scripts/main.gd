@@ -1,0 +1,562 @@
+extends Node3D
+## 主場景：環境（透視／虛擬客廳／星空）、空間主畫面、App 視窗管理（開、關、搬移、縮放）、語音動態教學、電腦版介面、自動測試。
+## 測試參數（-- 之後）：--test --open=<app> --press=<app>:<按鈕文字>;... --shot=<png> --wait=<秒> --tutor --tutor-fast
+##   --pc-gaze=sim --env=room|stars --user=<帳號> --no-server --server=<網址>
+
+const SIZES := {        # App 視窗：[像素寬, 像素高, 公尺寬]
+	"calib": [1600, 1000, 1.9], "bubble": [1500, 1000, 1.6], "follow": [1500, 1000, 1.6], "search": [1400, 1000, 1.4],
+	"heat": [1500, 1050, 1.6], "recorder": [1400, 1000, 1.35], "demo": [1500, 1000, 1.45], "photos": [1500, 1050, 1.5],
+	"music": [1100, 900, 1.0], "memo": [1400, 1000, 1.3], "keyboard": [1500, 1000, 1.45], "clock": [900, 1000, 0.8],
+	"report": [1300, 1000, 1.2], "account": [1200, 1200, 1.05], "env": [1000, 900, 0.9], "settings": [1300, 1150, 1.15],
+	"about": [1100, 1000, 0.95], "tutor": [1100, 900, 0.95], "snake": [1300, 560, 1.25],
+}
+
+var env: Node3D
+var user: Node3D
+var launcher: Node3D
+var windows: Array = []           # 開著的 Panel3D（最新在後）
+var hud: CanvasLayer
+var _sub: PanelContainer
+var _sub_lbl: Label
+var _status: Label
+var _sub3d: Label3D
+var _spot: Node3D                 # 教學聚光圈
+var _drag := {}
+var tutor_on := false
+var _tutor_skip := false
+
+
+func _ready() -> void:
+	App.main = self
+	if OS.get_name() == "Android":
+		OS.request_permissions()          # Quest Pro：眼動追蹤、臉部追蹤權限（第一次會詢問）
+	var xri := XRServer.find_interface("OpenXR")
+	App.xr = xri != null and xri.is_initialized() and not App.args.has("no-xr")
+	if App.xr:
+		get_viewport().use_xr = true
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		if App.is_mobile():
+			get_viewport().msaa_3d = Viewport.MSAA_DISABLED   # Quest：MSAA＋注視點渲染會讓顯示晶片逾時
+	env = preload("res://scripts/env.gd").new()
+	env.name = "Env"
+	add_child(env)
+	user = preload("res://scripts/user.gd").new()
+	user.name = "User"
+	add_child(user)
+	user.setup(App.xr)
+	user.home_requested.connect(go_home)
+	env.apply(str(App.settings.env))
+	launcher = preload("res://scripts/launcher.gd").new()
+	launcher.name = "Launcher"
+	add_child(launcher)
+	launcher.build()
+	_build_spot()
+	if App.xr:
+		_build_xr_subtitles()
+	else:
+		_build_hud()
+	App.user_changed.connect(_on_user_changed)
+	Snd.line_started.connect(func(_id, text): _show_sub(text))
+	Snd.line_finished.connect(func(_id): _show_sub(""))
+	_on_user_changed()
+	_recenter.call_deferred()
+	if not App.test_mode:
+		Updater.check.call_deferred()
+		if not App.settings.tutorial_done:
+			_first_run.call_deferred()
+	_run_test.call_deferred()
+
+
+func _recenter() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	launcher.recenter(user.head_pos(), user.head_yaw())
+
+
+func _on_user_changed() -> void:
+	launcher.apply_perms()
+	for w in windows:
+		_apply_lock(w)
+
+
+func _apply_lock(w: Panel3D) -> void:
+	var f := _func_of(w.app_id)
+	if f != "" and App.level(f) < 1:
+		w.set_lock("「%s」需要「%s」權限。\n目前使用者：%s（%s）" % [w.title, App.FUNC_NAMES.get(f, f), App.user_name(), App.role_name()])
+	else:
+		w.set_lock("")
+
+
+func _func_of(id: String) -> String:
+	for a in launcher.APPS:
+		if a.id == id:
+			return str(a.func)
+	return ""
+
+
+func _name_of(id: String) -> String:
+	for a in launcher.APPS:
+		if a.id == id:
+			return str(a.name)
+	return id
+
+
+# ================= 視窗 =================
+
+func open_app(id: String) -> Panel3D:
+	for w in windows:
+		if w.app_id == id:
+			_place_front(w)
+			windows.erase(w)
+			windows.append(w)
+			return w
+	if not ResourceLoader.exists("res://scripts/apps/%s.gd" % id):
+		return null
+	var ui: Control = load("res://scripts/apps/%s.gd" % id).new()
+	var sz: Array = SIZES.get(id, [1200, 900, 1.1])
+	var w := Panel3D.make(self, ui, Vector2i(sz[0], sz[1]), sz[2], Vector3.ZERO, 0.0, _name_of(id), true)
+	w.app_id = id
+	_place_front(w)
+	windows.append(w)
+	while windows.size() > 3:
+		close_window(windows[0])
+	_apply_lock(w)
+	launcher.set_shown(false)
+	Snd.play("chime", 0.5)
+	if ui.has_method("on_open"):
+		ui.on_open()
+	# 每個 App 第一次開啟：真人語音簡介
+	if not tutor_on and not App.test_mode and not App.settings.app_intro.get(id, false) and Snd.text_of("a_" + id) != "":
+		App.settings.app_intro[id] = true
+		App.save()
+		Snd.say("a_" + id)
+	print("OPEN ", id)
+	return w
+
+
+func _place_front(w: Panel3D) -> void:
+	var hp: Vector3 = user.head_pos()
+	var yaw: float = user.head_yaw()
+	var n := windows.size()
+	if not windows.has(w) and n > 0:
+		yaw += deg_to_rad(-28.0 * ((n + 1) / 2) * (1 if n % 2 == 1 else -1))
+	var dist := 1.45 + w.meters.x * 0.15
+	var p := hp + Vector3(-sin(yaw), 0, -cos(yaw)) * dist
+	p.y = hp.y - 0.08
+	w.global_position = p
+	w.look_at(hp + (p - hp) * 2.0, Vector3.UP)
+
+
+func close_window(w: Panel3D) -> void:
+	if not is_instance_valid(w):
+		return
+	if w.ui.has_method("on_close"):
+		w.ui.on_close()
+	windows.erase(w)
+	w.queue_free()
+	if windows.is_empty():
+		go_home()
+
+
+func tab_click(key: String) -> void:
+	match key:
+		"apps": go_home()
+		"env": open_app("env")
+		"user": open_app("account")
+		"tutor": start_tutorial()
+
+
+func go_home() -> void:
+	if not tutor_on:
+		Snd.stop_voice()
+	launcher.recenter(user.head_pos(), user.head_yaw())
+	launcher.set_shown(true)
+	for w in windows.duplicate():
+		if w.ui.has_method("on_close"):
+			w.ui.on_close()
+		w.queue_free()
+	windows.clear()
+
+
+func window(id: String) -> Panel3D:
+	for w in windows:
+		if w.app_id == id:
+			return w
+	return null
+
+
+func show_cursor() -> bool:
+	return App.xr or Eye.source != "mouse"
+
+
+# ================= 拖曳（移動視窗、縮放、翻頁） =================
+
+func start_drag(w, kind: String) -> void:
+	var ray: Array = user.drag_ray()
+	_drag = {"kind": kind, "w": w, "ray0": ray, "hand0": user.pinch_pos(), "moved": 0.0, "yaw_prev": _ray_yaw(ray)}
+	if w:
+		_drag.pos0 = (w as Panel3D).global_position
+		_drag.width0 = (w as Panel3D).width_m()
+
+
+func on_press_begin(_hit) -> bool:
+	return false
+
+
+func on_press_end() -> void:
+	if _drag.get("kind", "") == "carousel":
+		launcher.snap_page()
+	_drag_done_moved = float(_drag.get("moved", 0.0)) > 0.04
+	_drag = {}
+
+
+var _drag_done_moved := false
+
+
+func drag_moved() -> bool:
+	return _drag_done_moved or float(_drag.get("moved", 0.0)) > 0.04
+
+
+func _ray_yaw(ray: Array) -> float:
+	var d: Vector3 = ray[1]
+	return atan2(-d.x, -d.z)
+
+
+func _update_drag() -> void:
+	if _drag.is_empty():
+		return
+	var ray: Array = user.drag_ray()
+	var hp: Vector3 = user.head_pos()
+	var hand = user.pinch_pos()
+	var hand0 = _drag.hand0
+	match str(_drag.kind):
+		"carousel":
+			var dy: float
+			if hand != null and hand0 != null:
+				var local: Vector3 = ((hand as Vector3) - (hand0 as Vector3)).rotated(Vector3.UP, -launcher.rotation.y)
+				dy = local.x * 120.0 - float(_drag.get("acc", 0.0))
+				_drag.acc = local.x * 120.0
+			else:
+				var y := _ray_yaw(ray)
+				dy = -rad_to_deg(wrapf(y - float(_drag.yaw_prev), -PI, PI)) * 1.6
+				_drag.yaw_prev = y
+			launcher.scroll_by(dy)
+			_drag.moved = float(_drag.moved) + absf(dy) * 0.01
+		"move":
+			var w: Panel3D = _drag.w
+			if not is_instance_valid(w):
+				return
+			var dist := maxf(0.6, (_drag.pos0 as Vector3).distance_to(hp))
+			var target: Vector3
+			if hand != null and hand0 != null:
+				target = _drag.pos0 + (hand - hand0) * 3.0
+				target = hp + (target - hp).normalized() * dist
+			else:
+				target = ray[0] + (ray[1] as Vector3) * dist + Vector3(0, w.meters.y * w.scale.y / 2 + 0.05, 0)
+			_drag.moved = (target - w.global_position).length() + float(_drag.moved)
+			w.global_position = w.global_position.lerp(target, 0.5)
+			w.look_at(hp + (w.global_position - hp) * 2.0, Vector3.UP)
+		"resize":
+			var w: Panel3D = _drag.w
+			if not is_instance_valid(w):
+				return
+			var k := 1.0
+			if hand != null and hand0 != null:
+				var local: Vector3 = w.global_transform.basis.inverse() * ((hand as Vector3) - (hand0 as Vector3))
+				k = 1.0 + (local.x - local.y) * 2.0
+			else:
+				var plane := Plane(w.global_transform.basis.z, w.global_position)
+				var p0 = plane.intersects_ray(_drag.ray0[0], _drag.ray0[1])
+				var p1 = plane.intersects_ray(ray[0], ray[1])
+				if p0 != null and p1 != null:
+					var c := w.global_position
+					k = maxf(0.2, (p1 - c).length() / maxf(0.05, (p0 - c).length()))
+			w.set_width(float(_drag.width0) * k)
+			_drag.moved = 1.0
+
+
+func wheel(amount: float) -> void:
+	if launcher.shown:
+		launcher.scroll_by(-amount * 25.0)
+		_wheel_snap_t = 0.35
+
+
+var _wheel_snap_t := 0.0
+
+
+func show_dwell(_obj: Area3D, _k: float) -> void:
+	pass
+
+
+# ================= 每格 =================
+
+func _process(dt: float) -> void:
+	_update_drag()
+	if _wheel_snap_t > 0.0:
+		_wheel_snap_t -= dt
+		if _wheel_snap_t <= 0.0:
+			launcher.snap_page()
+	if _status:
+		_status.text = "使用者：%s（%s）　眼睛：%s　%s%s" % [App.user_name(), App.role_name(), Eye.source_text(),
+			"已連線伺服器" if Net.is_online() else "單機模式", "　有新版本！" if Updater.has_update else ""]
+	if _sub3d and _sub3d.visible:
+		var hp: Vector3 = user.head_pos()
+		var fw: Vector3 = user.look_dir()
+		_sub3d.global_position = _sub3d.global_position.lerp(hp + fw * 1.2 - Vector3(0, 0.42, 0), clampf(dt * 4.0, 0, 1))
+		_sub3d.look_at(hp, Vector3.UP)
+		_sub3d.rotate_y(PI)
+	if _spot.visible:
+		_spot.scale = Vector3.ONE * float(_spot.get_meta("s", 1.0)) * (1.0 + 0.06 * sin(Time.get_ticks_msec() / 150.0))
+
+
+# ================= 電腦版介面 =================
+
+func _build_hud() -> void:
+	hud = CanvasLayer.new()
+	add_child(hud)
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = Ui.theme()
+	hud.add_child(root)
+	var tl := PanelContainer.new()
+	tl.add_theme_stylebox_override("panel", Ui.card(Color(0.1, 0.11, 0.12, 0.7), 18, 12))
+	tl.position = Vector2(12, 12)
+	root.add_child(tl)
+	var tv := Ui.vbox(tl, 2)
+	var th := Ui.hbox(tv, 8)
+	var ic := TextureRect.new()
+	ic.texture = load("res://icon.png")
+	ic.custom_minimum_size = Vector2(34, 34)
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	th.add_child(ic)
+	Ui.label(th, App.APP_NAME, 22, Color.WHITE)
+	_status = Ui.label(tv, "", 15, Ui.MUTED)
+	var tr := HBoxContainer.new()
+	tr.add_theme_constant_override("separation", 8)
+	root.add_child(tr)
+	Ui.button(tr, "⌂ 主畫面", go_home, 18)
+	Ui.button(tr, "🔊 語音教學", start_tutorial, 18, Ui.WARM)
+	Ui.button(tr, "⚙ 設定", func(): open_app("settings"), 18)
+	tr.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	tr.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
+	var help := Ui.label(root, "滑鼠＝眼睛（看哪裡）　左鍵＝捏一下（點選）　左鍵按住拖曳＝翻頁／搬移視窗　右鍵拖曳＝轉頭　滾輪＝捲動　Esc＝回主畫面", 15, Color.WHITE)
+	help.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+	help.add_theme_constant_override("outline_size", 5)
+	help.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	help.position = Vector2(14, -30)
+	_sub = PanelContainer.new()
+	_sub.add_theme_stylebox_override("panel", Ui.card(Color(0.05, 0.06, 0.08, 0.85), 22, 18))
+	_sub.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_sub.custom_minimum_size = Vector2(900, 0)
+	_sub.position = Vector2(-450, -175)
+	_sub.visible = false
+	root.add_child(_sub)
+	var sv := Ui.vbox(_sub, 8)
+	_sub_lbl = Ui.label(sv, "", 24, Color.WHITE, true)
+	var skip := Ui.button(sv, "跳過教學", stop_tutorial, 18)
+	skip.size_flags_horizontal = Control.SIZE_SHRINK_END
+	skip.name = "Skip"
+
+
+func _build_xr_subtitles() -> void:
+	_sub3d = Label3D.new()
+	_sub3d.font = load("res://assets/fonts/ui_font.tres")
+	_sub3d.font_size = 40
+	_sub3d.pixel_size = 0.0017
+	_sub3d.width = 950
+	_sub3d.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	_sub3d.outline_size = 14
+	_sub3d.outline_modulate = Color(0, 0, 0, 0.85)
+	_sub3d.no_depth_test = true
+	_sub3d.render_priority = 10
+	_sub3d.visible = false
+	add_child(_sub3d)
+
+
+func _show_sub(text: String) -> void:
+	var on := text != "" and bool(App.settings.subtitles)
+	if _sub:
+		_sub.visible = on
+		_sub_lbl.text = text
+		(_sub.find_child("Skip", true, false) as Control).visible = tutor_on
+	if _sub3d:
+		_sub3d.visible = on
+		_sub3d.text = text
+
+
+# ================= 語音動態教學 =================
+## 每一步：念一句真人語音，聚光圈移到要看的地方，模擬眼動（虛擬示範）的視線點也會移過去，必要時自動示範操作。
+
+const TUTOR := [
+	{"id": "t01", "at": "home"},
+	{"id": "t02", "at": "icon:calib", "hover": "calib"},
+	{"id": "t03", "at": "icon:calib", "do": "open:demo"},
+	{"id": "t04", "at": "home", "do": "page"},
+	{"id": "t05", "at": "tabs"},
+	{"id": "t06", "at": "bar:demo"},
+	{"id": "t07", "at": "grip:demo"},
+	{"id": "t08", "at": "icon:calib", "do": "home"},
+	{"id": "t09", "at": "icon:bubble"},
+	{"id": "t10", "at": "icon:heat"},
+	{"id": "t11", "at": "icon:settings"},
+	{"id": "t12", "at": "tab:user"},
+]
+
+
+func _first_run() -> void:
+	await get_tree().create_timer(1.5).timeout
+	start_tutorial()
+
+
+func start_tutorial() -> void:
+	if tutor_on:
+		return
+	go_home()
+	launcher.go_page(0)
+	tutor_on = true
+	_tutor_skip = false
+	user.frozen = not App.xr
+	var fast := App.args.has("tutor-fast")
+	var prev_sim = App.settings.pc_gaze
+	if not App.xr:
+		App.settings.pc_gaze = "sim"          # 電腦版：用模擬眼動示範「視線移到哪裡」
+	for st in TUTOR:
+		if _tutor_skip:
+			break
+		var target := _do_step(st)
+		_spot_at(target)
+		if target != Vector3.INF and not App.xr:
+			Eye.demo_target = user.screen_point(target)
+		Snd.say(st.id)
+		if fast:
+			await get_tree().create_timer(0.7).timeout
+			if App.args.has("shot-tutor"):
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png(App.arg("shot-tutor") + "_%s.png" % st.id)
+			Snd.stop_voice()
+		else:
+			await Snd.line_finished
+			await get_tree().create_timer(0.5).timeout
+	Eye.demo_target = null
+	App.settings.pc_gaze = prev_sim
+	_spot.visible = false
+	for a in launcher.icons:
+		(launcher.icons[a] as Node3D).set_meta("hover", false)
+	_show_sub("")
+	tutor_on = false
+	user.frozen = false
+	go_home()
+	App.settings.tutorial_done = true
+	App.save()
+	print("TUTOR_DONE spoken=", Snd.spoken_log.size())
+
+
+func stop_tutorial() -> void:
+	_tutor_skip = true
+	Snd.stop_voice()
+
+
+func _do_step(st: Dictionary) -> Vector3:
+	for a in launcher.icons:
+		(launcher.icons[a] as Node3D).set_meta("hover", false)
+	var d := str(st.get("do", ""))
+	if d.begins_with("open:"):
+		open_app(d.substr(5))
+	elif d == "home":
+		go_home()
+	elif d == "page":
+		launcher.go_page(1)
+		get_tree().create_timer(2.2).timeout.connect(func(): launcher.go_page(0))
+	if st.has("hover"):
+		(launcher.icons[st.hover] as Node3D).set_meta("hover", true)
+	var at := str(st.at)
+	if at == "home":
+		return Vector3.INF
+	if at.begins_with("icon:"):
+		var id := at.substr(5)
+		launcher.go_page(launcher.page_of(id))
+		return launcher.icon_pos(id)
+	if at == "tabs":
+		return launcher.tabs.global_position
+	if at.begins_with("tab:"):
+		return launcher.tab_area(at.substr(4)).global_position
+	var w := window(at.get_slice(":", 1))
+	if w:
+		if at.begins_with("bar:"):
+			return w.bar.global_position
+		if at.begins_with("grip:"):
+			return w.grip.global_position
+		return w.global_position
+	return Vector3.INF
+
+
+func _build_spot() -> void:
+	_spot = Node3D.new()
+	add_child(_spot)
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.12
+	tm.outer_radius = 0.135
+	ring.mesh = tm
+	ring.rotation_degrees.x = 90
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(1.0, 0.78, 0.25)
+	m.no_depth_test = true
+	m.render_priority = 5
+	ring.material_override = m
+	_spot.add_child(ring)
+	_spot.visible = false
+
+
+func _spot_at(p: Vector3) -> void:
+	if p == Vector3.INF:
+		_spot.visible = false
+		return
+	_spot.visible = true
+	var hp: Vector3 = user.head_pos()
+	_spot.global_position = p + (hp - p).normalized() * 0.03
+	_spot.look_at(hp, Vector3.UP)
+	_spot.set_meta("s", 0.55 if p.distance_to(launcher.tabs.global_position) < 0.3 else 1.0)
+
+
+# ================= 測試 =================
+
+func _run_test() -> void:
+	if not App.test_mode:
+		return
+	await get_tree().create_timer(float(App.arg("wait", "1.5"))).timeout
+	if App.args.has("open"):
+		for id in App.arg("open").split(","):
+			open_app(id)
+			await get_tree().create_timer(0.6).timeout
+	if App.args.has("press"):
+		for item in App.arg("press").split(";"):
+			var kv := item.split(":", true, 1)
+			if kv[0] == "app":
+				if kv[1].begins_with("connect="):
+					Net.connect_to(kv[1].substr(8))
+				elif kv[1].begins_with("call="):         # app:call=calib.demo_run（呼叫 App 的測試函式）
+					var mm := kv[1].substr(5).split(".")
+					var w := window(mm[0])
+					print("CALL ", kv[1], " -> ", await w.ui.call(mm[1]) if w and w.ui.has_method(mm[1]) else "none")
+				print("APP ", kv[1], " net=", Net.status)
+				await get_tree().create_timer(1.5).timeout
+				continue
+			var w := window(kv[0])
+			print("PRESS ", item, " -> ", w.press_text(kv[1]) if w else "no window")
+			await get_tree().create_timer(float(App.arg("step", "0.8"))).timeout
+	if App.args.has("tutor"):
+		await start_tutorial()
+	await get_tree().create_timer(float(App.arg("after", "0.8"))).timeout
+	if App.args.has("shot"):
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(App.arg("shot"))
+		print("SHOT ", App.arg("shot"))
+	print("TEST_OK xr=", App.xr, " windows=", windows.size(), " env=", env.mode, " records=", App.records.size(),
+		" calibs=", App.calibs.size(), " gazes=", App.gazes.size(), " net=", Net.status, " user=", App.settings.user)
+	if not App.args.has("stay"):
+		Eye.stop_tobii()
+		get_tree().quit()

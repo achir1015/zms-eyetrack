@@ -1,0 +1,16 @@
+.godot/
+android/
+*.apk
+*.aab
+*.jks
+*.keystore
+data/
+hf_token.txt
+server/build/
+server/dist/
+server/data/
+server/mariadb/
+__pycache__/
+*.pyc
+*.log
+*.tmp
