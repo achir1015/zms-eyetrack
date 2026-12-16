@@ -7,6 +7,12 @@ Quest Pro 預設顯示彩色真實房間（透視），App 圖示排成可左右
 
 開發：吳玉柱 先生 與 Claude AI Opus 5.5
 
+## 下載
+
+- Meta Quest Pro：[ZMSEyeTrack-Quest.apk](https://github.com/achir1015/zms-eyetrack/releases/latest/download/ZMSEyeTrack-Quest.apk)
+- Windows（含管理伺服器）：[ZMSEyeTrack-Setup.exe](https://github.com/achir1015/zms-eyetrack/releases/latest/download/ZMSEyeTrack-Setup.exe)
+- macOS（Apple 公證）：[ZMSEyeTrack-macOS.dmg](https://github.com/achir1015/zms-eyetrack/releases/latest/download/ZMSEyeTrack-macOS.dmg)
+
 ## 功能
 
 | 類別 | App |
@@ -19,6 +25,9 @@ Quest Pro 預設顯示彩色真實房間（透視），App 圖示排成可左右
 | 系統 | 我的紀錄、帳號（PIN 登入、虛擬測試帳號）、環境（透視／虛擬客廳／星空）、設定、關於與更新 |
 
 點選方式：捏合、手把板機、**注視停留**、**刻意眨眼**（Quest Pro 臉部追蹤），可同時開啟。
+
+**完全不用手**：雙手放下 3 秒會自動改用注視停留（看著約 1.5 秒點選，圖示外圈光圈縮小表示進度）；
+正前方下方的「✋ 暫停偵測雙手」按鈕可隨時用眼睛點選，暫停後手在鏡頭前也不理會，一律用眼睛操作。
 
 電腦版（沒有頭盔時測試用）：滑鼠＝眼睛、左鍵＝捏、右鍵拖曳轉頭、Esc 回主畫面；
 也可切換「模擬眼動」示範，或連接眼動鼠的 Tobii 眼動儀（127.0.0.1:47961）。
@@ -35,6 +44,7 @@ Python＋pywebview＋內附 MariaDB（埠 3918、網頁 47941、區網探索 UDP
 bash tools/build_quest.sh     # Quest APK（金鑰在專案外 ../keystore，不進 git）
 python server/tools/build_server.py
 bash tools/build_win.sh       # Windows 安裝程式＋免安裝 zip
+bash platform/macos/build-dmg.sh   # 在 Mac 上：匯出、簽章、公證、DMG
 python tools/make_voice.py    # 真人語音（IndexTTS，權杖放 data/hf_token.txt）
 python tools/make_art.py      # 圖示與範例圖片
 ```

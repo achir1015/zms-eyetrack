@@ -1,6 +1,6 @@
 {
  "version": "1.0.1",
- "notes": "修正 Quest Pro 眼動追蹤沒有作用（原本用頭部方向，現在用眼球）；主畫面最後一頁圖示置中對稱、標籤更清楚；新增 macOS 版。",
+ "notes": "修正 Quest Pro 眼動追蹤沒有作用（原本用頭部方向，現在用眼球）；完全不用手也能操作（雙手放下自動改注視停留、暫停偵測雙手按鈕、刻意眨眼預設開）；主畫面最後一頁置中、標籤更清楚；新增 macOS 版。",
  "windows": "https://github.com/achir1015/zms-eyetrack/releases/latest/download/ZMSEyeTrack-Setup.exe",
  "quest": "https://github.com/achir1015/zms-eyetrack/releases/latest/download/ZMSEyeTrack-Quest.apk",
  "mac": "https://github.com/achir1015/zms-eyetrack/releases/latest/download/ZMSEyeTrack-macOS.dmg"
