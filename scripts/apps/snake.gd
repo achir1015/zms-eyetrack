@@ -57,7 +57,7 @@ func on_open() -> void:
 	# 控制視窗移到下方、往上斜，讓前方空間留給遊戲
 	var p := panel()
 	if p:
-		p.global_position += Vector3.DOWN * 0.5 + p.global_transform.basis.z * 0.25
+		p.global_position += Vector3.DOWN * 0.62
 		p.rotate_object_local(Vector3.RIGHT, deg_to_rad(-30))
 
 

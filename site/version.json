@@ -1,6 +1,6 @@
 {
- "version": "1.0.0",
- "notes": "第一版：空間主畫面、眼動校正、注視練習（泡泡／追蹤／找找看／眼控貪吃蛇 VR 立體版）、注視熱點、眼動紀錄器、控制元件示範、常用語與眼控鍵盤、真人語音動態教學、眼動管理伺服器（MariaDB）。",
+ "version": "1.0.1",
+ "notes": "修正 Quest Pro 眼動追蹤沒有作用（原本用頭部方向，現在用眼球）；主畫面最後一頁圖示置中對稱、標籤更清楚；新增 macOS 版。",
  "windows": "https://github.com/achir1015/zms-eyetrack/releases/latest/download/ZMSEyeTrack-Setup.exe",
  "quest": "https://github.com/achir1015/zms-eyetrack/releases/latest/download/ZMSEyeTrack-Quest.apk",
  "mac": "https://github.com/achir1015/zms-eyetrack/releases/latest/download/ZMSEyeTrack-macOS.dmg"

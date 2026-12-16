@@ -50,8 +50,11 @@ func build() -> void:
 		var p := i / PER_PAGE
 		var k := i % PER_PAGE
 		var row := 0 if k < 4 else (1 if k < 9 else 2)
-		var col := float(k) if row == 0 else (float(k - 4) - 0.5 if row == 1 else float(k - 9))
-		var deg := -(col - 1.5) * STEP - p * STEP * 5.6
+		var start: int = [0, 4, 9][row]
+		var full: int = [4, 5, 4][row]
+		# 這一列實際有幾個（最後一頁可能不滿）→ 依實際數量置中，左右對稱
+		var cnt := mini(full, APPS.size() - p * PER_PAGE - start)
+		var deg := -(float(k - start) - (cnt - 1) / 2.0) * STEP - p * STEP * 5.6
 		var n := _icon(a, deg, ROW_DY * (1 - row))
 		icons[a.id] = n
 	# 頁面圓點
@@ -99,8 +102,8 @@ func _icon(a: Dictionary, deg: float, dy: float) -> Node3D:
 	lbl.font = load("res://assets/fonts/ui_font.tres")
 	lbl.font_size = 38
 	lbl.pixel_size = 0.0009
-	lbl.outline_size = 16
-	lbl.outline_modulate = Color(0, 0, 0, 0.7)
+	lbl.outline_size = 24
+	lbl.outline_modulate = Color(0, 0, 0, 0.9)
 	lbl.position = Vector3(0, -0.13, 0.002)
 	n.add_child(lbl)
 	var lock := Label3D.new()
@@ -258,6 +261,11 @@ func snap_page() -> void:
 	_place_dots()
 
 
+func next_page() -> String:
+	go_page(page + 1)
+	return "page %d" % page
+
+
 func go_page(p: int) -> void:
 	page = clampi(p, 0, pages - 1)
 	_target_deg = page * STEP * 5.6
@@ -313,7 +321,7 @@ func _process(dt: float) -> void:
 		n.scale = Vector3.ONE * maxf(s * _fade * lerpf(0.6, 1.0, vis), 0.001)
 		(n.get_meta("glow") as StandardMaterial3D).albedo_color.a = lerpf((n.get_meta("glow") as StandardMaterial3D).albedo_color.a, 0.55 if on else 0.0, clampf(dt * 12.0, 0.0, 1.0))
 		(n.get_meta("label") as Label3D).modulate.a = _fade * vis
-		(n.get_meta("label") as Label3D).outline_modulate.a = 0.7 * _fade * vis
+		(n.get_meta("label") as Label3D).outline_modulate.a = 0.9 * _fade * vis
 	tabs.scale = Vector3.ONE * maxf(_fade, 0.001)
 	for d in dots:
 		(d as Node3D).visible = _fade > 0.5

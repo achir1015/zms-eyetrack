@@ -8,7 +8,7 @@ const SIZES := {        # App 視窗：[像素寬, 像素高, 公尺寬]
 	"heat": [1500, 1050, 1.6], "recorder": [1400, 1000, 1.35], "demo": [1500, 1000, 1.45], "photos": [1500, 1050, 1.5],
 	"music": [1100, 900, 1.0], "memo": [1400, 1000, 1.3], "keyboard": [1500, 1000, 1.45], "clock": [900, 1000, 0.8],
 	"report": [1300, 1000, 1.2], "account": [1200, 1200, 1.05], "env": [1000, 900, 0.9], "settings": [1300, 1150, 1.15],
-	"about": [1100, 1000, 0.95], "tutor": [1100, 900, 0.95], "snake": [1300, 560, 1.25],
+	"about": [1100, 1000, 0.95], "tutor": [1100, 900, 0.95], "snake": [1300, 560, 0.95],
 }
 
 var env: Node3D
@@ -541,7 +541,8 @@ func _run_test() -> void:
 				elif kv[1].begins_with("call="):         # app:call=calib.demo_run（呼叫 App 的測試函式）
 					var mm := kv[1].substr(5).split(".")
 					var w := window(mm[0])
-					print("CALL ", kv[1], " -> ", await w.ui.call(mm[1]) if w and w.ui.has_method(mm[1]) else "none")
+					var tgt: Object = launcher if mm[0] == "launcher" else (w.ui if w else null)
+					print("CALL ", kv[1], " -> ", await tgt.call(mm[1]) if tgt and tgt.has_method(mm[1]) else "none")
 				print("APP ", kv[1], " net=", Net.status)
 				await get_tree().create_timer(1.5).timeout
 				continue

@@ -38,6 +38,7 @@ var pinch_hand := ""              # 正在捏的手
 var _ctrl_active_t := 0.0         # 最近用手把的時間（沒有眼動時改用手把雷射）
 var laser: MeshInstance3D
 var frozen := false
+var _last_src := ""
 
 
 func setup(p_xr: bool) -> void:
@@ -183,6 +184,9 @@ func gaze_ray(dt: float) -> Array:
 			o = xr_cam.global_position
 			d = -xr_cam.global_transform.basis.z
 			Eye.source = "head"
+		if Eye.source != _last_src:
+			_last_src = Eye.source
+			print("GAZE_SOURCE ", Eye.source)
 	else:
 		var vp := get_viewport()
 		var sp := Eye.pc_point(vp.get_mouse_position(), dt)
