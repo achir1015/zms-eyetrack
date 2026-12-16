@@ -344,9 +344,10 @@ func _build_pause_btn() -> void:
 	pause_area.add_child(cs)
 	pause_btn.add_child(pause_area)
 	pause_area.set_meta("on_click", func():
-		user.dwell_paused = not user.dwell_paused
-		Snd.play("chime" if not user.dwell_paused else "click", 0.6)
-		_show_sub("注視點選已暫停：怎麼看都不會點選。要繼續時，再看著下方的「繼續」按鈕。" if user.dwell_paused else "注視點選繼續：看著按鈕約 %.1f 秒就會點選。" % user.dwell_time())
+		user.hands_paused = not user.hands_paused
+		Snd.play("chime", 0.6)
+		_show_sub("已暫停偵測雙手：手放在哪裡都沒關係，看著按鈕約 %.1f 秒就會點選。要改回捏合，再看著「恢復偵測雙手」。" % user.dwell_time() if user.hands_paused else "已恢復偵測雙手：手在鏡頭前時用捏合點選；雙手放下 3 秒會自動改用注視停留。")
+		get_tree().create_timer(7.0).timeout.connect(func(): if not tutor_on and not Snd.speaking(): _show_sub(""))
 		_refresh_pause())
 	pause_area.set_meta("on_hover", func(on: bool): _pause_disc.scale = Vector3.ONE * (1.15 if on else 1.0))
 	_refresh_pause()
@@ -355,17 +356,14 @@ func _build_pause_btn() -> void:
 func _refresh_pause() -> void:
 	if _pause_lbl == null:
 		return
-	_pause_lbl.text = "▶ 繼續\n注視點選" if user.dwell_paused else "⏸ 暫停\n注視點選"
-	_pause_lbl.modulate = Color(1.0, 0.8, 0.35) if user.dwell_paused else Color(1, 1, 1)
+	_pause_lbl.text = "✋ 恢復\n偵測雙手" if user.hands_paused else "✋ 暫停\n偵測雙手"
+	_pause_lbl.modulate = Color(1.0, 0.8, 0.35) if user.hands_paused else Color(1, 1, 1)
 
 
 func _update_pause_btn(dt: float) -> void:
 	if pause_btn == null:
 		return
-	var show: bool = user.hands_free or bool(App.settings.click_dwell)
-	if not show and user.dwell_paused:
-		user.dwell_paused = false
-		_refresh_pause()
+	var show: bool = App.xr or bool(App.settings.click_dwell)      # 頭盔裡永遠在：這顆按鈕本身隨時都能用注視停留點選
 	pause_btn.visible = show
 	pause_area.collision_layer = 4 if show else 0
 	if not show:

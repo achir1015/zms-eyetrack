@@ -256,7 +256,7 @@ func _hand(side: String) -> XRHandTracker:
 
 func _update_pinch() -> void:
 	for side in ["left", "right"]:
-		var t := _hand(side)
+		var t := _hand(side) if not hands_paused else null     # 暫停偵測雙手：當作看不到手
 		var dot: MeshInstance3D = hand_dots.get(side)
 		if t == null:
 			if dot:
@@ -322,8 +322,6 @@ func _set_press(down: bool) -> void:
 
 
 func _click_once(_why: String) -> void:
-	if dwell_paused and not (App.main and pointer_hit and pointer_hit.obj == App.main.pause_area):
-		return
 	_set_press(true)
 	_set_press(false)
 
@@ -401,7 +399,7 @@ func _hover(hit) -> void:
 
 ## 注視停留＝點一下（設定開啟時）
 var _no_hands_t := 0.0
-var dwell_paused := false         # 使用者用「暫停注視點選」按鈕暫停（只有那顆按鈕還會反應）
+var hands_paused := false         # 「暫停偵測雙手」：手在鏡頭前也不理會（不捏合、不切回），一律用注視停留
 var hands_free := false           # 目前是否為「免手」模式（自動注視停留）
 
 
@@ -409,6 +407,11 @@ var hands_free := false           # 目前是否為「免手」模式（自動�
 func _update_hands_free(dt: float) -> void:
 	if not xr or not bool(App.settings.get("auto_dwell", true)):
 		hands_free = false
+		return
+	if hands_paused:
+		if not hands_free:
+			hands_free = true
+			print("HANDS_FREE true (paused)")
 		return
 	var any_hand := _hand("left") != null or _hand("right") != null or _ctrl_active_t > 0.0
 	_no_hands_t = 0.0 if any_hand else _no_hands_t + dt
@@ -432,19 +435,14 @@ func dwell_time() -> float:
 
 func _dwell(hit, dt: float) -> void:
 	_update_hands_free(dt)
-	if not (App.settings.click_dwell or hands_free) or hit == null:
+	var on_pause_btn: bool = hit != null and App.main != null and hit.obj != null and hit.obj == App.main.pause_area
+	if not (App.settings.click_dwell or hands_free or on_pause_btn) or hit == null:
 		_dwell_target = null
 		_dwell_t = 0.0
 		if _hover_panel:
 			_hover_panel.dwell = 0.0
 		return
 	var target = null
-	if dwell_paused and not (App.main and hit.obj == App.main.pause_area):
-		hit = null
-	if hit == null:
-		_dwell_target = null
-		_dwell_t = 0.0
-		return
 	if hit.panel:
 		target = (hit.panel as Panel3D).button_at((hit.panel as Panel3D).to_px(hit.pos))
 	elif hit.obj and (hit.obj as Area3D).has_meta("on_click"):
