@@ -679,6 +679,26 @@ func _run_test() -> void:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(App.arg("shot"))
 		print("SHOT ", App.arg("shot"))
+	if App.args.has("shot-hd"):                 # 商店截圖：離螢幕 2560×1440，只拍 3D 空間（不含電腦版上方狀態列）
+		var cam0 := get_viewport().get_camera_3d()
+		var sv := SubViewport.new()
+		sv.size = Vector2i(2560, 1440)
+		sv.world_3d = get_viewport().world_3d
+		sv.msaa_3d = Viewport.MSAA_4X
+		sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		var cam := Camera3D.new()
+		cam.fov = float(App.arg("fov", str(cam0.fov)))
+		cam.near = cam0.near
+		cam.far = cam0.far
+		cam.environment = cam0.environment
+		sv.add_child(cam)
+		add_child(sv)
+		cam.global_transform = cam0.global_transform
+		cam.current = true
+		for i in 4:
+			await RenderingServer.frame_post_draw
+		sv.get_texture().get_image().save_png(App.arg("shot-hd"))
+		print("SHOT_HD ", App.arg("shot-hd"))
 	print("TEST_OK xr=", App.xr, " windows=", windows.size(), " env=", env.mode, " records=", App.records.size(),
 		" calibs=", App.calibs.size(), " gazes=", App.gazes.size(), " net=", Net.status, " user=", App.settings.user)
 	if not App.args.has("stay"):
