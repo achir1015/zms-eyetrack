@@ -1,6 +1,6 @@
 {
- "version": "1.0.1",
- "notes": "修正 Quest Pro 眼動追蹤沒有作用（原本用頭部方向，現在用眼球）；完全不用手也能操作（雙手放下自動改注視停留、暫停偵測雙手按鈕、刻意眨眼預設開）；主畫面最後一頁置中、標籤更清楚；新增 macOS 版。",
+ "version": "1.0.2",
+ "notes": "新增五個寫實 VR 眼控遊戲：眼瞄星際、眼控賽車（左駕跑車跑台灣山區公路）、眼控飛行（峽谷與湖泊）、卡車巡檢（即時後照鏡、儀表警示燈、路旁標誌）、駕照筆試（交通部公路局機車／汽車筆試題庫，在台灣街景中作答）；預設改為虛擬客廳，新增「通透模式」開關；頭盔字幕保持水平；面板不會埋進地板。",
  "windows": "https://github.com/achir1015/zms-eyetrack/releases/latest/download/ZMSEyeTrack-Setup.exe",
  "quest": "https://github.com/achir1015/zms-eyetrack/releases/latest/download/ZMSEyeTrack-Quest.apk",
  "mac": "https://github.com/achir1015/zms-eyetrack/releases/latest/download/ZMSEyeTrack-macOS.dmg"
