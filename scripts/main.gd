@@ -9,6 +9,7 @@ const SIZES := {        # App 視窗：[像素寬, 像素高, 公尺寬]
 	"music": [1100, 900, 1.0], "memo": [1400, 1000, 1.3], "keyboard": [1500, 1000, 1.45], "clock": [900, 1000, 0.8],
 	"report": [1300, 1000, 1.2], "account": [1200, 1200, 1.05], "env": [1000, 900, 0.9], "settings": [1300, 1150, 1.15],
 	"about": [1100, 1000, 0.95], "tutor": [1100, 900, 0.95], "snake": [1300, 560, 0.95],
+	"eyestar": [1300, 560, 0.95], "eyerace": [1300, 560, 0.95], "eyefly": [1300, 560, 0.95], "eyetruck": [1300, 560, 0.95], "eyesign": [1400, 1000, 1.25],
 }
 
 var env: Node3D
@@ -126,6 +127,7 @@ func open_app(id: String) -> Panel3D:
 	Snd.play("chime", 0.5)
 	if ui.has_method("on_open"):
 		ui.on_open()
+	_keep_above_floor(w)
 	# 每個 App 第一次開啟：真人語音簡介
 	if not tutor_on and not App.test_mode and not App.settings.app_intro.get(id, false) and Snd.text_of("a_" + id) != "":
 		App.settings.app_intro[id] = true
@@ -146,6 +148,25 @@ func _place_front(w: Panel3D) -> void:
 	p.y = hp.y - 0.08
 	w.global_position = p
 	w.look_at(hp + (p - hp) * 2.0, Vector3.UP)
+
+
+## 視窗不可埋進地板（坐著時頭比較低，往下移的控制面板會穿過虛擬客廳的地板）
+func _keep_above_floor(w: Panel3D) -> void:
+	var b := w.global_transform.basis
+	var half_h: float = absf((b * Vector3(0, w.meters.y * 0.5, 0)).y)
+	var low := w.global_position.y - half_h
+	var floor_y := 0.25
+	if low < floor_y:
+		w.global_position.y += floor_y - low
+		face_head(w)
+
+
+## 視窗正對眼睛（含上下角度，但不歪斜）
+func face_head(w: Node3D) -> void:
+	var hp: Vector3 = user.head_pos()
+	var p := w.global_position
+	if p.distance_to(hp) > 0.05:
+		w.look_at(p + (p - hp), Vector3.UP)
 
 
 func close_window(w: Panel3D) -> void:
@@ -351,6 +372,61 @@ func _build_pause_btn() -> void:
 		_refresh_pause())
 	pause_area.set_meta("on_hover", func(on: bool): _pause_disc.scale = Vector3.ONE * (1.15 if on else 1.0))
 	_refresh_pause()
+	_build_pt_btn()
+
+
+var _pt_btn: Node3D
+var _pt_lbl: Label3D
+var _pt_area: Area3D
+
+
+## 「通透模式 開／關」按鈕（只在頭盔上顯示，跟「暫停偵測雙手」並排在右邊）
+func _build_pt_btn() -> void:
+	_pt_btn = Node3D.new()
+	pause_btn.add_child(_pt_btn)
+	_pt_btn.position = Vector3(0.23, 0, 0)
+	var disc := MeshInstance3D.new()
+	disc.mesh = _pause_disc.mesh
+	disc.rotation.x = PI / 2
+	disc.material_override = _pause_disc.material_override
+	_pt_btn.add_child(disc)
+	_pt_lbl = Label3D.new()
+	_pt_lbl.font = load("res://assets/fonts/ui_font.tres")
+	_pt_lbl.font_size = 34
+	_pt_lbl.pixel_size = 0.00075
+	_pt_lbl.position.z = 0.01
+	_pt_lbl.no_depth_test = true
+	_pt_lbl.render_priority = 6
+	_pt_lbl.outline_size = 10
+	_pt_btn.add_child(_pt_lbl)
+	_pt_area = Area3D.new()
+	_pt_area.collision_layer = 4
+	_pt_area.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(0.2, 0.2, 0.03)
+	cs.shape = bs
+	_pt_area.add_child(cs)
+	_pt_btn.add_child(_pt_area)
+	_pt_area.set_meta("on_click", func():
+		var on: bool = not bool(env.call("is_passthrough"))
+		env.call("set_passthrough", on)
+		Snd.play("chime", 0.6)
+		_show_sub("通透模式已打開：看得到真實房間。" if on and App.passthrough else ("通透模式已打開，遊戲結束後套用。" if on else "通透模式已關閉：回到虛擬客廳。"))
+		get_tree().create_timer(5.0).timeout.connect(func(): if not tutor_on and not Snd.speaking(): _show_sub(""))
+		refresh_pt_btn())
+	_pt_area.set_meta("on_hover", func(on: bool): disc.scale = Vector3.ONE * (1.15 if on else 1.0))
+	refresh_pt_btn()
+
+
+func refresh_pt_btn() -> void:
+	if _pt_lbl == null:
+		return
+	var on: bool = bool(env.call("is_passthrough"))
+	_pt_lbl.text = "👁 通透\n模式：開" if on else "👁 通透\n模式：關"
+	_pt_lbl.modulate = Color(0.45, 1.0, 0.75) if on else Color(1, 1, 1)
+	_pt_btn.visible = App.xr
+	_pt_area.collision_layer = 4 if App.xr else 0
 
 
 func _refresh_pause() -> void:
@@ -366,6 +442,8 @@ func _update_pause_btn(dt: float) -> void:
 	var show: bool = App.xr or bool(App.settings.click_dwell)      # 頭盔裡永遠在：這顆按鈕本身隨時都能用注視停留點選
 	pause_btn.visible = show
 	pause_area.collision_layer = 4 if show else 0
+	if _pt_area:
+		_pt_area.collision_layer = 4 if show and App.xr else 0
 	if not show:
 		return
 	# 跟著頭慢慢移動，停在正前方偏下（低頭就看得到，平常不擋視線）
@@ -424,10 +502,11 @@ func _process(dt: float) -> void:
 			"已連線伺服器" if Net.is_online() else "單機模式", "　有新版本！" if Updater.has_update else ""]
 	if _sub3d and _sub3d.visible:
 		var hp: Vector3 = user.head_pos()
-		var fw: Vector3 = user.look_dir()
-		_sub3d.global_position = _sub3d.global_position.lerp(hp + fw * 1.2 - Vector3(0, 0.42, 0), clampf(dt * 4.0, 0, 1))
-		_sub3d.look_at(hp, Vector3.UP)
-		_sub3d.rotate_y(PI)
+		# 鎖在頭上：跟著頭的方向（含歪頭）一起轉，字幕永遠在視野下方、對眼睛來說是水平的
+		var hb: Basis = user.head.global_transform.basis.orthonormalized()
+		var want := hp + hb * Vector3(0, -0.3, -1.2)
+		_sub3d.global_position = _sub3d.global_position.lerp(want, clampf(dt * 12.0, 0, 1))
+		_sub3d.global_basis = _sub3d.global_basis.orthonormalized().slerp(hb, clampf(dt * 12.0, 0, 1))
 	if _spot.visible:
 		_spot.scale = Vector3.ONE * float(_spot.get_meta("s", 1.0)) * (1.0 + 0.06 * sin(Time.get_ticks_msec() / 150.0))
 

@@ -53,7 +53,7 @@ const DEFAULTS := {
 	"hover_fx": true,             # 看到的東西會發亮、放大（空間介面的注視回饋）
 	"show_gaze": false,           # 顯示視線點（除錯／教學用）
 	"pc_gaze": "mouse",           # 電腦版的「眼睛」：mouse 滑鼠、sim 模擬眼動（虛擬測試範例）、tobii 眼動鼠（Tobii 眼動儀）
-	"env": "auto",                # auto（Quest＝真實房間透視，電腦＝虛擬客廳）、passthrough、room、stars
+	"env": "auto",                # auto（＝虛擬客廳）、passthrough（Quest 彩色透視）、room、stars
 	"theme": "dark",              # 控制元件示範的主題 dark／retro／scifi
 	"home_yaw": 0.0,
 	"quality": "high",

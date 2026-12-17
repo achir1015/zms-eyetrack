@@ -24,13 +24,95 @@ func _ready() -> void:
 	add_child(sun)
 
 
+var _saved := ""
+var _imm := 0
+
+
+## 沉浸式遊戲（太空、街景、飛行）：暫時關掉客廳／透視，遊戲結束再恢復
+func immersive(on: bool, space := false) -> void:
+	if on:
+		if _imm == 0:
+			_saved = mode
+		_imm += 1
+		apply("stars" if space else "room")
+		if not space and room:
+			room.visible = false
+	else:
+		_imm = maxi(0, _imm - 1)
+		if _imm == 0 and _saved != "":
+			apply(_saved)
+
+
+## 通透模式開關（主畫面下方的按鈕）：遊戲中切換的話，遊戲結束後才套用
+func set_passthrough(on: bool) -> void:
+	var m := "passthrough" if on else "room"
+	App.settings.env = m
+	App.save()
+	if _imm > 0:
+		_saved = m
+	else:
+		apply(m)
+
+
+func is_passthrough() -> bool:
+	return (_saved if _imm > 0 else mode) == "passthrough"
+
+
+var _out_prev := {}
+
+
+## 戶外寫實光線（Poly Haven HDRI 天空、大氣霧、太陽陰影）；on=false 還原
+func outdoor(on: bool, fog_density := 0.0016) -> void:
+	var mobile := OS.has_feature("android") or OS.has_feature("mobile") or OS.has_feature("web")
+	if on:
+		if _out_prev.is_empty():
+			_out_prev = {"fog": env.fog_enabled, "tonemap": env.tonemap_mode, "exp": env.tonemap_exposure,
+				"shadow": sun.shadow_enabled, "sun_e": sun.light_energy, "sun_r": sun.rotation, "amb": env.ambient_light_source,
+				"amb_e": env.ambient_light_energy, "skyc": env.ambient_light_sky_contribution}
+		var path := "res://assets/sky/day.hdr"
+		if ResourceLoader.exists(path):
+			var pm := PanoramaSkyMaterial.new()
+			pm.panorama = load(path)
+			var sk := Sky.new()
+			sk.sky_material = pm
+			env.background_mode = Environment.BG_SKY
+			env.sky = sk
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		env.ambient_light_sky_contribution = 0.85
+		env.ambient_light_energy = 1.0
+		env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+		env.tonemap_exposure = 1.0
+		env.fog_enabled = true
+		env.fog_light_color = Color(0.72, 0.8, 0.88)
+		env.fog_density = fog_density
+		env.fog_sky_affect = 0.0
+		sun.visible = true
+		sun.rotation = Vector3(deg_to_rad(-52), deg_to_rad(35), 0)
+		sun.light_energy = 1.25
+		sun.light_color = Color(1, 0.96, 0.9)
+		sun.shadow_enabled = not mobile
+		sun.directional_shadow_max_distance = 60.0
+	elif not _out_prev.is_empty():
+		env.fog_enabled = _out_prev.fog
+		env.tonemap_mode = _out_prev.tonemap
+		env.tonemap_exposure = _out_prev.exp
+		env.ambient_light_source = _out_prev.amb
+		env.ambient_light_energy = _out_prev.amb_e
+		env.ambient_light_sky_contribution = _out_prev.skyc
+		env.sky_rotation = Vector3.ZERO
+		sun.shadow_enabled = _out_prev.shadow
+		sun.light_energy = _out_prev.sun_e
+		sun.rotation = _out_prev.sun_r
+		_out_prev = {}
+
+
 static func modes() -> Array:
 	return [["passthrough", "真實房間（Quest 透視）"], ["room", "虛擬客廳"], ["stars", "星空"]]
 
 
 func resolved(m: String) -> String:
 	if m == "auto":
-		return "passthrough" if App.xr else "room"
+		return "room"              # 預設虛擬客廳（使用者要求不要預設通透）；通透模式用主畫面下方的開關打開
 	if m == "passthrough" and not App.xr:
 		return "room"
 	return m

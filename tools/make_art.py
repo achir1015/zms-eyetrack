@@ -257,6 +257,63 @@ def g_snake(d, s):
     d.line([(s * .69, s * .2), (s * .71, s * .14)], fill=(255, 255, 255, 255), width=6)
 
 
+WH = (255, 255, 255, 255)
+
+
+def g_eyestar(d, s):
+    # 太空船＋鎖定光圈＋星星
+    d.ellipse([s * .55, s * .2, s * .8, s * .45], outline=WH, width=10)
+    d.line([(s * .675, s * .14), (s * .675, s * .24)], fill=WH, width=8)
+    d.line([(s * .675, s * .41), (s * .675, s * .51)], fill=WH, width=8)
+    d.polygon([(s * .2, s * .82), (s * .38, s * .52), (s * .56, s * .82), (s * .38, s * .74)], fill=WH)
+    d.line([(s * .4, s * .56), (s * .63, s * .36)], fill=(120, 255, 255, 255), width=8)
+    for x, y in ((.22, .25), (.32, .4), (.82, .7), (.7, .85)):
+        d.ellipse([s * x - 8, s * y - 8, s * x + 8, s * y + 8], fill=WH)
+
+
+def g_eyerace(d, s):
+    # 山＋彎道＋小賽車
+    d.polygon([(s * .1, s * .55), (s * .32, s * .22), (s * .5, s * .48), (s * .66, s * .28), (s * .9, s * .55)], fill=(255, 255, 255, 140))
+    d.arc([s * .14, s * .42, s * .86, s * .98], 190, 350, fill=WH, width=26)
+    d.rounded_rectangle([s * .52, s * .5, s * .74, s * .62], 12, fill=(255, 80, 70, 255))
+    for x in (.56, .7):
+        d.ellipse([s * x - 16, s * .6 - 16, s * x + 16, s * .6 + 16], fill=(30, 30, 30, 255))
+
+
+def g_eyefly(d, s):
+    # 飛機穿過光圈，下方山脈
+    d.ellipse([s * .5, s * .16, s * .84, s * .5], outline=(255, 230, 120, 255), width=12)
+    d.polygon([(s * .18, s * .62), (s * .62, s * .36), (s * .66, s * .4), (s * .3, s * .66)], fill=WH)
+    d.polygon([(s * .38, s * .52), (s * .3, s * .38), (s * .36, s * .37), (s * .48, s * .48)], fill=WH)
+    d.polygon([(s * .38, s * .54), (s * .48, s * .7), (s * .42, s * .72), (s * .32, s * .58)], fill=WH)
+    d.polygon([(s * .1, s * .86), (s * .32, s * .66), (s * .5, s * .8), (s * .68, s * .62), (s * .92, s * .86)], fill=(255, 255, 255, 160))
+
+
+def g_eyetruck(d, s):
+    # 卡車車頭＋後視鏡
+    d.rounded_rectangle([s * .24, s * .3, s * .7, s * .74], 22, fill=WH)
+    d.rounded_rectangle([s * .3, s * .36, s * .64, s * .52], 10, fill=(60, 120, 170, 255))
+    d.rectangle([s * .7, s * .42, s * .76, s * .45], fill=WH)
+    d.rounded_rectangle([s * .74, s * .34, s * .84, s * .52], 8, fill=(255, 210, 80, 255))
+    for x in (.33, .61):
+        d.ellipse([s * x - 28, s * .74 - 28, s * x + 28, s * .74 + 28], fill=(40, 40, 40, 255))
+        d.ellipse([s * x - 10, s * .74 - 10, s * x + 10, s * .74 + 10], fill=WH)
+
+
+def g_eyesign(d, s):
+    # 紅邊三角警告標誌＋八角「停」
+    d.polygon([(s * .3, s * .2), (s * .56, s * .66), (s * .04 + s * .0, s * .66)], fill=(225, 40, 40, 255))
+    d.polygon([(s * .3, s * .32), (s * .47, s * .61), (s * .13, s * .61)], fill=WH)
+    d.text((s * .3, s * .5), "!", font=font(int(s * .2)), fill=(20, 20, 20, 255), anchor="mm")
+    import math as _m
+    cx, cy, r = s * .66, s * .6, s * .24
+    oc = [(cx + r * _m.cos(_m.radians(22.5 + 45 * k)), cy + r * _m.sin(_m.radians(22.5 + 45 * k))) for k in range(8)]
+    d.polygon(oc, fill=WH)
+    oc2 = [(cx + r * .86 * _m.cos(_m.radians(22.5 + 45 * k)), cy + r * .86 * _m.sin(_m.radians(22.5 + 45 * k))) for k in range(8)]
+    d.polygon(oc2, fill=(215, 30, 30, 255))
+    d.text((cx, cy), "停", font=font(int(s * .2)), fill=WH, anchor="mm")
+
+
 APPS = [
     ("tutor", (255, 168, 60), (232, 96, 30), g_tutor),
     ("calib", (40, 200, 190), (14, 120, 140), g_calib),
@@ -270,6 +327,11 @@ APPS = [
     ("memo", (255, 225, 110), (240, 180, 40), g_memo),
     ("search", (110, 220, 160), (20, 150, 110), g_search),
     ("snake", (120, 210, 90), (30, 120, 60), g_snake),
+    ("eyestar", (90, 90, 200), (20, 20, 70), g_eyestar),
+    ("eyerace", (110, 200, 120), (30, 110, 70), g_eyerace),
+    ("eyefly", (100, 190, 255), (30, 90, 190), g_eyefly),
+    ("eyetruck", (255, 170, 80), (210, 90, 40), g_eyetruck),
+    ("eyesign", (90, 140, 230), (30, 60, 150), g_eyesign),
     ("clock", (70, 76, 90), (24, 26, 34), g_clock),
     ("keyboard", (120, 190, 220), (50, 110, 160), g_keyboard),
     ("account", (130, 150, 180), (70, 86, 120), g_account),

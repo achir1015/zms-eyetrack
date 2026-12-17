@@ -58,7 +58,7 @@ func on_open() -> void:
 	var p := panel()
 	if p:
 		p.global_position += Vector3.DOWN * 0.62
-		p.rotate_object_local(Vector3.RIGHT, deg_to_rad(-30))
+		App.main.face_head(p)
 
 
 func _speed(v: float, n: String) -> void:
@@ -90,6 +90,7 @@ func _build() -> void:
 	_clear()
 	var u = App.main.user
 	center = u.head_pos()
+	center.y = maxf(center.y, 1.25)        # 坐得很低時球面最下緣（眼睛下方 0.9 公尺）不碰到地板
 	base_yaw = u.head_yaw()
 	arena = Node3D.new()
 	arena.top_level = true
