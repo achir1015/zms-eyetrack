@@ -1,5 +1,10 @@
 # 資料助秘眼動追蹤
 <img width="1920" height="1005" alt="image" src="https://github.com/user-attachments/assets/1103a3d3-4ebd-49ad-8a74-67060a70cff4" />
+說明
+
+
+https://github.com/user-attachments/assets/a403d254-7f10-4783-a5f8-c3644b0a437c
+
 
 用 **Meta Quest Pro** 的眼動追蹤＋手勢捏合，體驗空間運算介面：**看著就選取、捏一下就點選**。
 Quest Pro 預設顯示彩色真實房間（透視），App 圖示排成可左右翻頁的弧形主畫面，視窗可搬移、縮放、關閉。
