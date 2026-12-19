@@ -39,6 +39,8 @@ func _ready() -> void:
 
 
 func source_text() -> String:
+	if source == "mouse" and App.phone:
+		return "手指／中央準心（手機）"
 	return {"eyes": "Quest Pro 眼動追蹤", "head": "頭部方向（沒有眼動資料）", "mouse": "滑鼠（電腦版）",
 		"sim": "模擬眼動（虛擬測試範例）", "tobii": "Tobii 眼動儀（經由眼動鼠）"}.get(source, source)
 

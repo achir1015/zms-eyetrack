@@ -50,13 +50,18 @@ func _build() -> void:
 	_slider("視線平滑（越大越穩但越慢）", "gaze_smooth", 0.0, 0.9, 0.05, "%.2f")
 	_tog("注視回饋（看著的按鈕會放大發亮）", "hover_fx")
 	_tog("顯示視線光點", "show_gaze")
-	if not App.xr:
+	if not App.xr and not App.phone:
 		_sec("電腦版的「眼睛」")
 		var h := Ui.hbox(box, 10)
 		for m in [["mouse", "滑鼠"], ["sim", "模擬眼動（示範）"], ["tobii", "Tobii 眼動儀（眼動鼠）"]]:
 			var b := Ui.button(h, m[1], _pc.bind(m[0]), 24)
 			b.modulate = Color(1, 1, 1) if App.settings.pc_gaze == m[0] else Color(1, 1, 1, 0.5)
 		_tobii_lbl = Ui.label(box, "", 22, Ui.MUTED, true)
+	if App.phone:
+		_sec("手機的「眼睛」")
+		_tog("轉動／傾斜手機＝轉頭（陀螺儀）", "phone_tilt")
+		Ui.label(box, "手指點哪裡就是看哪裡；手指放開約 1.5 秒後，改用畫面中央的準心當視線（像戴頭盔用頭瞄準）。兩指拖曳也能轉頭。", 22, Ui.MUTED, true)
+		Ui.button(box, "◎ 視線回正", func(): App.main.recenter_view(), 24)
 	_sec("聲音")
 	_slider("音效音量", "volume", 0.0, 1.0, 0.05, "%.2f")
 	_slider("音樂音量", "music_volume", 0.0, 1.0, 0.05, "%.2f")

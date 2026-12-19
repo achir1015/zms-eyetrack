@@ -124,6 +124,8 @@ func _wall_x(z: float, side: float, h: float) -> float:
 # ================= 建立 =================
 
 func start() -> void:
+	if App.phone:
+		App.main.phone_game_started()        # 手機：遊戲開始時視線轉回水平、收起面板，看前方
 	_clear()
 	App.main.env.immersive(true)
 	App.main.env.outdoor(true, 0.0012)

@@ -38,6 +38,10 @@ func _ready() -> void:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		if App.is_mobile():
 			get_viewport().msaa_3d = Viewport.MSAA_DISABLED   # Quest：MSAA＋注視點渲染會讓顯示晶片逾時
+	App.phone = not App.xr and App.is_mobile()
+	if App.phone:
+		get_window().content_scale_factor = 1.2        # 手機螢幕小：畫面上的按鈕、字幕放大
+		App.settings.pc_gaze = "mouse"                 # 手機沒有滑鼠／眼動儀：手指就是眼睛
 	env = preload("res://scripts/env.gd").new()
 	env.name = "Env"
 	add_child(env)
@@ -118,6 +122,8 @@ func open_app(id: String) -> Panel3D:
 	var sz: Array = SIZES.get(id, [1200, 900, 1.1])
 	var w := Panel3D.make(self, ui, Vector2i(sz[0], sz[1]), sz[2], Vector3.ZERO, 0.0, _name_of(id), true)
 	w.app_id = id
+	if _windows_hidden:
+		set_windows_hidden(false)
 	_place_front(w)
 	windows.append(w)
 	while windows.size() > 3:
@@ -128,6 +134,10 @@ func open_app(id: String) -> Panel3D:
 	if ui.has_method("on_open"):
 		ui.on_open()
 	_keep_above_floor(w)
+	if App.phone:                                   # 手機：視窗拉近一點，鏡頭自動轉去看它（手機視角較窄）
+		w.global_position = user.head_pos().lerp(w.global_position, 0.75)
+		face_head(w)
+		user.look_at_point(w.global_position + w.global_transform.basis.y * w.meters.y * 0.2)
 	# 每個 App 第一次開啟：真人語音簡介
 	if not tutor_on and not App.test_mode and not App.settings.app_intro.get(id, false) and Snd.text_of("a_" + id) != "":
 		App.settings.app_intro[id] = true
@@ -199,7 +209,49 @@ func tab_click(key: String) -> void:
 		"tutor": start_tutorial()
 
 
+## 手機：遊戲開始 → 視線轉回水平、收起控制面板（手機視角窄，面板會擋住前方）
+func phone_game_started() -> void:
+	user.level_view()
+	set_windows_hidden(true)
+
+
+var _windows_hidden := false
+var _panel_btn: Button
+
+
+func set_windows_hidden(h: bool) -> void:
+	_windows_hidden = h
+	for w in windows:
+		w.visible = not h
+		for a in w.find_children("*", "Area3D", true, false):
+			if h:
+				if not a.has_meta("layer0"):
+					a.set_meta("layer0", a.collision_layer)
+				a.collision_layer = 0
+			elif a.has_meta("layer0"):
+				a.collision_layer = a.get_meta("layer0")
+				a.remove_meta("layer0")
+	if _panel_btn:
+		_panel_btn.visible = App.phone and not windows.is_empty()
+		_panel_btn.text = "☰ 顯示面板" if h else "☰ 收起面板"
+
+
+## 手機：視線轉回水平，主畫面移到正前方
+func recenter_view() -> void:
+	user.level_view()
+	launcher.recenter(user.head_pos(), user.head_yaw())
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		go_home()                                    # 手機返回鍵／返回手勢＝回主畫面
+
+
 func go_home() -> void:
+	if App.phone:
+		user.level_view()
+		if _windows_hidden:
+			set_windows_hidden(false)
 	if not tutor_on:
 		Snd.stop_voice()
 	launcher.recenter(user.head_pos(), user.head_yaw())
@@ -489,6 +541,8 @@ func show_dwell(obj: Area3D, k: float) -> void:
 # ================= 每格 =================
 
 func _process(dt: float) -> void:
+	if _panel_btn:
+		_panel_btn.visible = not windows.is_empty()
 	_update_pause_btn(dt)
 	if _dwell_ring and _dwell_ring.visible and Engine.get_process_frames() - _dwell_seen > 2:
 		_dwell_ring.visible = false
@@ -533,26 +587,37 @@ func _build_hud() -> void:
 	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	th.add_child(ic)
-	Ui.label(th, App.APP_NAME, 22, Color.WHITE)
+	Ui.label(th, App.APP_NAME + ("（手機陪伴版）" if App.phone else ""), 22, Color.WHITE)
 	_status = Ui.label(tv, "", 15, Ui.MUTED)
 	var tr := HBoxContainer.new()
 	tr.add_theme_constant_override("separation", 8)
 	root.add_child(tr)
 	Ui.button(tr, "⌂ 主畫面", go_home, 18)
+	if App.phone:
+		_panel_btn = Ui.button(tr, "☰ 收起面板", func(): set_windows_hidden(not _windows_hidden), 18)
+		_panel_btn.visible = false
+		Ui.button(tr, "◎ 回正", recenter_view, 18)
 	Ui.button(tr, "🔊 語音教學", start_tutorial, 18, Ui.WARM)
 	Ui.button(tr, "⚙ 設定", func(): open_app("settings"), 18)
 	tr.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	tr.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
-	var help := Ui.label(root, "滑鼠＝眼睛（看哪裡）　左鍵＝捏一下（點選）　左鍵按住拖曳＝翻頁／搬移視窗　右鍵拖曳＝轉頭　滾輪＝捲動　Esc＝回主畫面", 15, Color.WHITE)
+	var help_t := "滑鼠＝眼睛（看哪裡）　左鍵＝捏一下（點選）　左鍵按住拖曳＝翻頁／搬移視窗　右鍵拖曳＝轉頭　滾輪＝捲動　Esc＝回主畫面"
+	if App.phone:
+		help_t = "手指點哪裡＝看哪裡＋點選　按住拖曳＝翻頁／搬移　轉動手機或兩指拖曳＝轉頭　放開手指＝用中央準心看"
+	var help := Ui.label(root, help_t, 15, Color.WHITE)
 	help.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
 	help.add_theme_constant_override("outline_size", 5)
 	help.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	help.position = Vector2(14, -30)
 	_sub = PanelContainer.new()
 	_sub.add_theme_stylebox_override("panel", Ui.card(Color(0.05, 0.06, 0.08, 0.85), 22, 18))
-	_sub.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	_sub.custom_minimum_size = Vector2(900, 0)
-	_sub.position = Vector2(-450, -175)
+	if App.phone:                                   # 手機：字幕放上方，不擋住視窗
+		_sub.set_anchors_preset(Control.PRESET_CENTER_TOP)
+		_sub.position = Vector2(-450, 70)
+	else:
+		_sub.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		_sub.position = Vector2(-450, -175)
 	_sub.visible = false
 	root.add_child(_sub)
 	var sv := Ui.vbox(_sub, 8)

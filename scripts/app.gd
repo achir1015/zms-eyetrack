@@ -52,6 +52,7 @@ const DEFAULTS := {
 	"gaze_smooth": 0.5,           # 視線平滑（0 最靈敏～1 最穩）
 	"hover_fx": true,             # 看到的東西會發亮、放大（空間介面的注視回饋）
 	"show_gaze": false,           # 顯示視線點（除錯／教學用）
+	"phone_tilt": true,           # 手機陪伴版：傾斜／轉動手機＝轉頭（陀螺儀）
 	"pc_gaze": "mouse",           # 電腦版的「眼睛」：mouse 滑鼠、sim 模擬眼動（虛擬測試範例）、tobii 眼動鼠（Tobii 眼動儀）
 	"env": "auto",                # auto（＝虛擬客廳）、passthrough（Quest 彩色透視）、room、stars
 	"theme": "dark",              # 控制元件示範的主題 dark／retro／scifi
@@ -74,6 +75,7 @@ var gazes := []                  # 注視熱點 [{rid, user, at, scene, secs, fi
 var test_mode := false
 var args := {}
 var xr := false                  # 是否在 VR 頭戴裝置中
+var phone := false               # 手機陪伴版（iPhone／Android 手機，沒有頭盔）
 var passthrough := false         # Quest 真實房間透視是否開著
 var main: Node                   # 主場景（main.gd），App 用來開關視窗、呼叫教學
 

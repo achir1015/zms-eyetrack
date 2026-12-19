@@ -40,7 +40,7 @@ func platform_name() -> String:
 	match OS.get_name():
 		"Windows": return "Windows"
 		"macOS": return "macOS"
-		"Android": return "Android"
+		"Android": return "Meta Quest" if OS.has_feature("quest") else "Android 手機"
 		"iOS": return "iPhone／iPad"
 	return OS.get_name()
 
@@ -88,7 +88,7 @@ func apply_update() -> void:
 	match OS.get_name():
 		"Windows": _download_windows()
 		"macOS": OS.shell_open(DL + "ZMSEyeTrack-macOS.dmg")
-		"Android": OS.shell_open(DL + "ZMSEyeTrack-Quest.apk")
+		"Android": OS.shell_open(DL + ("ZMSEyeTrack-Quest.apk" if OS.has_feature("quest") else "ZMSEyeTrack-Android.apk"))
 		"iOS": OS.shell_open(SITE + "ios/")
 		_: OS.shell_open(SITE)
 

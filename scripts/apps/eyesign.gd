@@ -123,6 +123,8 @@ func _info() -> void:
 # ================= 出題 =================
 
 func start() -> void:
+	if App.phone:
+		App.main.phone_game_started()        # 手機：遊戲開始時視線轉回水平、收起面板，看前方
 	var pool: Array = bank[kind]
 	match mode:
 		"sign":

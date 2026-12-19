@@ -364,6 +364,8 @@ func _spawn() -> void:
 
 
 func start() -> void:
+	if App.phone:
+		App.main.phone_game_started()        # 手機：遊戲開始時視線轉回水平、收起面板，看前方
 	_build()
 	score = 0
 	shots = 0

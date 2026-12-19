@@ -4,6 +4,8 @@ extends Node3D
 ##   點一下：捏合拇指與食指（手部追蹤）、手把板機、滑鼠左鍵、空白鍵；也可開「注視停留」或「刻意眨眼」。
 ##   捏住不放再移動手（或滑鼠）＝拖曳：搬移視窗、轉動主畫面。
 ##   電腦版：按住右鍵拖曳＝轉頭；滾輪＝捲動；Home／Esc＝回主畫面。
+##   手機陪伴版：手指點哪裡＝看哪裡＋捏一下；傾斜／轉動手機＝轉頭（陀螺儀）；兩指拖曳＝轉頭；
+##   手指放開一會兒後，「眼睛」回到畫面中央的準心（像戴著頭盔用頭瞄準）。
 
 signal home_requested
 
@@ -40,6 +42,11 @@ var _ctrl_active_t := 0.0         # 最近用手把的時間（沒有眼動時�
 var laser: MeshInstance3D
 var frozen := false
 var _last_src := ""
+var phone := false                # 手機陪伴版
+var _touches := {}                # 目前按著的手指 index → 位置
+var _phone_pt := Vector2.ZERO     # 手指最後點的位置
+var _phone_t := 0.0               # 手指放開後還「看著」那裡的剩餘秒數
+var _two_finger := false
 
 
 func setup(p_xr: bool) -> void:
@@ -76,6 +83,9 @@ func setup(p_xr: bool) -> void:
 		cam = Camera3D.new()
 		cam.position.y = EYE_H
 		cam.fov = 70.0
+		phone = App.is_mobile()
+		if phone:
+			cam.fov = 52.0          # 手機寬螢幕：視角拉近，圖示才不會太小
 		cam.near = 0.03
 		cam.far = 400.0
 		add_child(cam)
@@ -120,6 +130,12 @@ func look_at_point(p: Vector3) -> void:
 	_apply_look()
 
 
+func level_view() -> void:
+	_pitch = 0.0
+	if cam:
+		_apply_look()
+
+
 func _apply_look() -> void:
 	rotation.y = _yaw
 	cam.rotation.x = _pitch
@@ -134,6 +150,8 @@ func screen_point(p: Vector3) -> Vector2:
 # ---------------------------------------------------------- 輸入（電腦）
 func _unhandled_input(event: InputEvent) -> void:
 	if xr:
+		return
+	if phone and _phone_input(event):
 		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
@@ -154,6 +172,74 @@ func _unhandled_input(event: InputEvent) -> void:
 				_click_once("key")
 			KEY_HOME, KEY_ESCAPE:
 				home_requested.emit()
+
+
+## 手機：觸控。回傳 true＝已處理（不再當滑鼠事件）
+func _phone_input(event: InputEvent) -> bool:
+	if event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		if st.pressed:
+			_touches[st.index] = st.position
+		else:
+			_touches.erase(st.index)
+		if _touches.size() >= 2 and not _two_finger:
+			_two_finger = true               # 第二根手指放上來：改成轉頭，取消剛才的按下（不算點選）
+			_cancel_press()
+		elif _touches.is_empty():
+			_two_finger = false
+		if st.index == 0 and st.pressed and not _two_finger:
+			_phone_pt = st.position
+			_phone_t = 1.5
+			_refresh_pointer(0.0)            # 先把「眼睛」移到手指的位置，再按下
+		return false
+	if event is InputEventScreenDrag:
+		var sd := event as InputEventScreenDrag
+		_touches[sd.index] = sd.position
+		if _two_finger:
+			if sd.index == 1 and not frozen:
+				_yaw += sd.relative.x * 0.005
+				_pitch = clampf(_pitch + sd.relative.y * 0.005, -1.2, 1.2)
+				_apply_look()
+			return true
+		if sd.index == 0:
+			_phone_pt = sd.position
+			_phone_t = 1.5
+		return false
+	if (event is InputEventMouseButton or event is InputEventMouseMotion) and _two_finger:
+		return true                          # 兩指轉頭時，第一根手指模擬出來的滑鼠不要拖曳東西
+	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
+		# 手指按下時，模擬滑鼠的「按下」比觸控位置先到：先把「眼睛」移到手指的位置，再按下
+		_phone_pt = (event as InputEventMouseButton).position
+		_phone_t = 1.5
+		_refresh_pointer(0.0)
+	elif event is InputEventMouseMotion and not _touches.is_empty():
+		_phone_pt = (event as InputEventMouseMotion).position
+		_phone_t = 1.5
+	return false
+
+
+func _cancel_press() -> void:
+	if not pressing:
+		return
+	pressing = false
+	if App.main:
+		App.main.on_press_end()
+	if _press_panel:
+		_press_panel.pointer_button(_press_panel.px_to_world(Vector2(-9999, -9999)), false)
+		_press_panel = null
+	_press_obj = null
+
+
+## 手機：陀螺儀＝轉頭（Godot 已依螢幕方向換成畫面座標：y＝往左右轉、x＝往上下仰）
+func _phone_tilt(dt: float) -> void:
+	if frozen or not bool(App.settings.get("phone_tilt", true)):
+		return
+	var g := Input.get_gyroscope()
+	if g.length() < 0.015:
+		return
+	_yaw += g.y * dt
+	_pitch = clampf(_pitch + g.x * dt, -1.2, 1.2)
+	_apply_look()
 
 
 func _wheel(amount: float) -> void:
@@ -190,7 +276,18 @@ func gaze_ray(dt: float) -> Array:
 			print("GAZE_SOURCE ", Eye.source)
 	else:
 		var vp := get_viewport()
-		var sp := Eye.pc_point(vp.get_mouse_position(), dt)
+		var mp := vp.get_mouse_position()
+		if phone:
+			_phone_t -= dt
+			if not _touches.is_empty() and not _two_finger:
+				_phone_t = 1.5
+			mp = _phone_pt if _phone_t > 0.0 else vp.get_visible_rect().size * 0.5
+		var sp: Vector2
+		if phone and not (App.main and App.main.tutor_on):
+			Eye.source = "mouse"                 # 手機：手指／準心就是視線，不經過模擬眼動
+			sp = mp
+		else:
+			sp = Eye.pc_point(mp, dt)
 		Eye.screen_pos = sp
 		o = cam.project_ray_origin(sp)
 		d = cam.project_ray_normal(sp)
@@ -341,6 +438,13 @@ func _process(dt: float) -> void:
 		if turn != 0.0:
 			_yaw += turn * dt * 1.4
 			_apply_look()
+		if phone:
+			_phone_tilt(dt)
+	_refresh_pointer(dt)
+
+
+## 算視線射線與落點、更新懸停與注視停留
+func _refresh_pointer(dt: float) -> void:
 	var ray := gaze_ray(dt)
 	Eye.origin = ray[0]
 	Eye.dir = ray[1]
@@ -353,7 +457,7 @@ func _process(dt: float) -> void:
 	Eye.hit = hit.pos if hit else pray[0] + pray[1] * 3.0
 	_hover(hit)
 	_dwell(hit, dt)
-	gaze_dot.visible = hit != null and (App.settings.show_gaze or (App.main and App.main.tutor_on)) and (xr or Eye.source != "mouse")
+	gaze_dot.visible = hit != null and (App.settings.show_gaze or (App.main and App.main.tutor_on)) and (xr or Eye.source != "mouse") or (phone and hit != null and _phone_t <= 0.0)
 	if hit:
 		gaze_dot.global_position = hit.pos + hit.normal * 0.004
 	laser.visible = xr and pray != ray
